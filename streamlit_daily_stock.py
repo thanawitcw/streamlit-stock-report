@@ -89,6 +89,7 @@ def process_dc_stock(dc_stock_file):
         master_df['Plant'] = master_df['Plant'].map({
             'D001': 'DC1',
             'D002': 'DC2',
+            'D003': 'DC3',
             'D004': 'DC4',
             'D005': 'DC5'
         })
@@ -119,6 +120,14 @@ def process_dc_stock(dc_stock_file):
             if plant else 'CJ_Item'  # Keep 'CJ_Item' column unchanged
             for value, plant in pivoted_df.columns
         ]
+
+        # Ensure every active DC has stock columns even when the source file
+        # does not contain that DC yet.
+        for dc in ['DC1', 'DC2', 'DC3', 'DC4', 'DC5']:
+            for suffix in ['Remain_StockQty', 'Remain_StockValue']:
+                col = f'{dc}_{suffix}'
+                if col not in pivoted_df.columns:
+                    pivoted_df[col] = 0
         
         return pivoted_df
     
@@ -208,7 +217,7 @@ def process_po_in_access(access_datasets):
             'DC บางวัว 1': 'DC2',
             'DC ขอนแก่น': 'DC4',
             'DC บุรีรัมย์': 'DC5',
-            'DC บางวัว 2': 'TD09'
+            'DC บางวัว 2': 'DC3'
         }
 
         df['DC_Name'] = df['DC_Name'].replace(dc_name_mapping)
@@ -243,6 +252,13 @@ def process_po_in_access(access_datasets):
         pivot_po_qty_columns = [f'PO_Qty_to_{col}' if col not in ['SHM_Item', 'CJ_Item'] else col for col in pivot_po_qty.columns]
         pivot_min_del_date_columns = [f'Min_del_date_to_{col}' if col not in ['SHM_Item', 'CJ_Item'] else col for col in pivot_min_del_date.columns]
         pivoted_df.columns = pivot_po_qty_columns[:2] + pivot_po_qty_columns[2:] + pivot_min_del_date_columns[2:]
+
+        # Ensure every active DC has PO columns even when there is no pending PO.
+        for dc in ['DC1', 'DC2', 'DC3', 'DC4', 'DC5']:
+            if f'PO_Qty_to_{dc}' not in pivoted_df.columns:
+                pivoted_df[f'PO_Qty_to_{dc}'] = 0
+            if f'Min_del_date_to_{dc}' not in pivoted_df.columns:
+                pivoted_df[f'Min_del_date_to_{dc}'] = pd.NaT
 
         return pivoted_df, df
 
@@ -400,7 +416,7 @@ def fill_na_with_zero(df):
 
 # Create new column to sum ALL PO Pending
 def calculate_totals(merged_df):
-    dc_columns = [1, 2, 4, 5]
+    dc_columns = [1, 2, 3, 4, 5]
     for dc in dc_columns:
         merged_df[f'Total-PO_qty_to_DC{dc}'] = (
             merged_df[f'PO_Qty_to_DC{dc}'])
@@ -411,8 +427,8 @@ def calculate_totals(merged_df):
         ).replace([np.inf, -np.inf], 0)
 
     # Calculate Total Remain Stock
-    merged_df['Remain_StockQty_AllDC'] = merged_df['DC1_Remain_StockQty'] + merged_df['DC2_Remain_StockQty'] + merged_df['DC4_Remain_StockQty'] + merged_df['DC5_Remain_StockQty']
-    merged_df['Remain_StockValue_AllDC'] = merged_df['DC1_Remain_StockValue'] + merged_df['DC2_Remain_StockValue'] + merged_df['DC4_Remain_StockValue'] + merged_df['DC5_Remain_StockValue']
+    merged_df['Remain_StockQty_AllDC'] = merged_df['DC1_Remain_StockQty'] + merged_df['DC2_Remain_StockQty'] + merged_df['DC3_Remain_StockQty'] + merged_df['DC4_Remain_StockQty'] + merged_df['DC5_Remain_StockQty']
+    merged_df['Remain_StockValue_AllDC'] = merged_df['DC1_Remain_StockValue'] + merged_df['DC2_Remain_StockValue'] + merged_df['DC3_Remain_StockValue'] + merged_df['DC4_Remain_StockValue'] + merged_df['DC5_Remain_StockValue']
 
     # Calculate SO Qty
     for dc in dc_columns:
@@ -440,7 +456,7 @@ def calculate_DOH(stock_qty, avg_qty):
 
 # Simplified DOH calculations for various stock locations
 def apply_doh_calculations(merged_df):
-    dc_list = ['DC1', 'DC2', 'DC4', 'DC5']
+    dc_list = ['DC1', 'DC2', 'DC3', 'DC4', 'DC5']
     max_doh_value = 1825
     current_date = pd.to_datetime(datetime.now().date())
 
@@ -462,6 +478,7 @@ def apply_doh_calculations(merged_df):
     dc_date_columns = {
         'DC1': ['Min_del_date_to_DC1'],
         'DC2': ['Min_del_date_to_DC2'],
+        'DC3': ['Min_del_date_to_DC3'],
         'DC4': ['Min_del_date_to_DC4'],
         'DC5': ['Min_del_date_to_DC5']
     }
@@ -499,7 +516,7 @@ def apply_doh_calculations(merged_df):
 
 # Function for calculating DOH past delivery date (deal with DC Cover date < Min Delivery Date)
 def apply_doh_past_delivery_date(merged_df, max_doh_value):
-    dc_list = ['DC1', 'DC2', 'DC4', 'DC5']
+    dc_list = ['DC1', 'DC2', 'DC3', 'DC4', 'DC5']
 
     for dc in dc_list:
         # initialize the column
@@ -570,6 +587,8 @@ def apply_cover_date_calculations(merged_df, current_date, max_doh_value):
         'Stock_DC1_cover_to_date': 'Current_DC1_DOH',
         'Store_DC2_cover_to_date': 'DC2_DOHStore',
         'Stock_DC2_cover_to_date': 'Current_DC2_DOH',
+        'Store_DC3_cover_to_date': 'DC3_DOHStore',
+        'Stock_DC3_cover_to_date': 'Current_DC3_DOH',
         'Store_DC4_cover_to_date': 'DC4_DOHStore',
         'Stock_DC4_cover_to_date': 'Current_DC4_DOH',
         'Store_DC5_cover_to_date': 'DC5_DOHStore',
@@ -591,6 +610,11 @@ def apply_cover_date_calculations(merged_df, current_date, max_doh_value):
             'doh_col': 'DC2_DOH(Stock+PO)',
             'min_del_col': 'Min_delivery_date_to_DC2',
             'stock_cover_col': 'Stock_DC2_cover_to_date'
+        },
+        'Stock+PO_DC3_cover_to_date': {
+            'doh_col': 'DC3_DOH(Stock+PO)',
+            'min_del_col': 'Min_delivery_date_to_DC3',
+            'stock_cover_col': 'Stock_DC3_cover_to_date'
         },
         'Stock+PO_DC4_cover_to_date': {
             'doh_col': 'DC4_DOH(Stock+PO)',
@@ -818,6 +842,24 @@ def generate_full_stock_report(
             Min_delivery_date_to_DC2,
             [DC2_DOH(Stock+PO)],
             [Stock+PO_DC2_cover_to_date],
+            DC3_ScmAssort,
+            DC3_OOSAssort,
+            DC3_CountOKROOS,
+            DC3_PercOOS,
+            DC3_StoreStockQty,
+            DC3_DOHStore,
+            Store_DC3_cover_to_date,
+            DC3_AvgSaleQty90D,
+            DC3_AvgSaleQty30D,
+            DC3_AvgSaleQty7D,
+            [%Ratio_AvgSalesQty90D_DC3],
+            DC3_Remain_StockQty,
+            Current_DC3_DOH,
+            Stock_DC3_cover_to_date,
+            [Total-PO_qty_to_DC3],
+            Min_delivery_date_to_DC3,
+            [DC3_DOH(Stock+PO)],
+            [Stock+PO_DC3_cover_to_date],
             DC4_ScmAssort,
             DC4_OOSAssort,
             DC4_CountOKROOS,
@@ -881,21 +923,25 @@ def generate_full_stock_report(
             'Min_delivery_date_to_DC',
             'Min_delivery_date_to_DC1',
             'Min_delivery_date_to_DC2',
+            'Min_delivery_date_to_DC3',
             'Min_delivery_date_to_DC4',
             'Min_delivery_date_to_DC5',
             'Total_Store_cover_to_date',
             'Store_DC1_cover_to_date',
             'Store_DC2_cover_to_date',
+            'Store_DC3_cover_to_date',
             'Store_DC4_cover_to_date',
             'Store_DC5_cover_to_date',
             'Stock_All_DC_Cover_to_date',
             'Stock_DC1_cover_to_date',
             'Stock_DC2_cover_to_date',
+            'Stock_DC3_cover_to_date',
             'Stock_DC4_cover_to_date',
             'Stock_DC5_cover_to_date',
             'Stock+PO_All_DC_Cover_to_date',
             'Stock+PO_DC1_cover_to_date',
             'Stock+PO_DC2_cover_to_date',
+            'Stock+PO_DC3_cover_to_date',
             'Stock+PO_DC4_cover_to_date',
             'Stock+PO_DC5_cover_to_date'
         ]
@@ -918,6 +964,9 @@ def generate_full_stock_report(
             'DC2_AvgSaleQty90D': 'DC2_AvgSaleCTN_Last90Days',
             'DC2_AvgSaleQty30D': 'DC2_AvgSaleCTN_Last30Days',
             'DC2_AvgSaleQty7D': 'DC2_AvgSaleCTN_Last7Days',
+            'DC3_AvgSaleQty90D': 'DC3_AvgSaleCTN_Last90Days',
+            'DC3_AvgSaleQty30D': 'DC3_AvgSaleCTN_Last30Days',
+            'DC3_AvgSaleQty7D': 'DC3_AvgSaleCTN_Last7Days',
             'DC4_AvgSaleQty90D': 'DC4_AvgSaleCTN_Last90Days',
             'DC4_AvgSaleQty30D': 'DC4_AvgSaleCTN_Last30Days',
             'DC4_AvgSaleQty7D': 'DC4_AvgSaleCTN_Last7Days',
@@ -927,17 +976,20 @@ def generate_full_stock_report(
             'Total_StoreStockQty': 'Total_StoreStockCTN',
             'DC1_StoreStockQty': 'DC1_StoreStockCTN',
             'DC2_StoreStockQty': 'DC2_StoreStockCTN',
+            'DC3_StoreStockQty': 'DC3_StoreStockCTN',
             'DC4_StoreStockQty': 'DC4_StoreStockCTN',
             'DC5_StoreStockQty': 'DC5_StoreStockCTN',
             'SO_Qty_last7D': 'SO_CTN_last7D',
             'Remain_StockQty_AllDC': 'Remain_CTN_AllDC',
             'DC1_Remain_StockQty': 'DC1_Remain_CTN',
             'DC2_Remain_StockQty': 'DC2_Remain_CTN',
+            'DC3_Remain_StockQty': 'DC3_Remain_CTN',
             'DC4_Remain_StockQty': 'DC4_Remain_CTN',
             'DC5_Remain_StockQty': 'DC5_Remain_CTN',
             'Total-PO_qty_to_DC': 'Total-CTN_to_DC',
             'Total-PO_qty_to_DC1': 'Total-CTN_to_DC1',
             'Total-PO_qty_to_DC2': 'Total-CTN_to_DC2',
+            'Total-PO_qty_to_DC3': 'Total-CTN_to_DC3',
             'Total-PO_qty_to_DC4': 'Total-CTN_to_DC4',
             'Total-PO_qty_to_DC5': 'Total-CTN_to_DC5'
     }
