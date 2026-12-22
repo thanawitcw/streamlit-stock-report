@@ -316,7 +316,6 @@ def combine_all_PO_data(po_pending_all_div, product_list_df, owner_scm_df):
     merged_df = pd.merge(po_all_div, product_list_df, on=['CJ_Item', 'SHM_Item'], how='left', suffixes=('', '_access'))
 
     merged_df['Supplier Name'] = merged_df['Supplier Name'].fillna(merged_df['Supplier Name_access'])
-    merged_df['Division'] = merged_df['Devision']
 
 
     # Merge OwnerSCM
